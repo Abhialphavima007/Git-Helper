@@ -96,7 +96,7 @@ The frontend only ever calls relative `/api/...` paths with `credentials: "inclu
 
 ## Run it
 
-**Prereqs:** Node 18+ (uses native `fetch`).
+**Prereqs:** Node 20+ (required by React Router 7; includes native `fetch`).
 
 ```bash
 npm install

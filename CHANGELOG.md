@@ -2,6 +2,11 @@
 
 ## v0.4.2 — 2026-12-21
 
+### Security
+
+- Update production dependencies and the lockfile to resolve the CI audit findings in body-parser, cross-spawn, React Router, Zod, Hono, @hono/node-server, fast-uri, and qs.
+- Upgrade React Router to 7.18.8 and Zod to 4.6.7. The app continues to use declarative routing with React 18; local development now requires Node 20 or newer, matching CI.
+
 ### Fixed
 
 - Fetch and prune remote refs on repository open, window focus, and every minute while the app is active. Refresh branch lists, history, comparisons, and Azure views after network operations; show the last successful refresh and failures.
