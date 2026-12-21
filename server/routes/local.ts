@@ -797,6 +797,7 @@ router.get(
 router.post(
   "/fetch",
   asyncRoute(async (req, res) => {
+    if (!matchesSelectedRepo(req, res)) return;
     const auth = await authFor(req, res);
     if (auth === undefined) return;
     res.json(await fetchRemote(res.locals.repoRoot as string, auth));
@@ -807,6 +808,7 @@ router.post(
 router.post(
   "/pull",
   asyncRoute(async (req, res) => {
+    if (!matchesSelectedRepo(req, res)) return;
     const auth = await authFor(req, res);
     if (auth === undefined) return;
     const root = res.locals.repoRoot as string;
@@ -827,6 +829,7 @@ router.post(
 router.post(
   "/push",
   asyncRoute(async (req, res) => {
+    if (!matchesSelectedRepo(req, res)) return;
     const auth = await authFor(req, res);
     if (auth === undefined) return;
     const root = res.locals.repoRoot as string;
@@ -840,6 +843,13 @@ router.post(
     res.json(state);
   })
 );
+
+// A queued network action must not affect a different repository after a switch.
+function matchesSelectedRepo(req: Request, res: import("express").Response): boolean {
+  if (req.body?.root === undefined || req.body.root === res.locals.repoRoot) return true;
+  res.status(409).json({ error: "repo_changed", message: "The selected repository changed. Refresh the current repository." });
+  return false;
+}
 
 function requireName(req: Request, res: import("express").Response): string | null {
   const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";

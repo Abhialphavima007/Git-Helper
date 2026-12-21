@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { api, type ConflictContent, type ConflictFile } from "../api/client";
 import { useLocalRepo } from "../context/LocalRepoContext";
 import { Card, ErrorNote, Mono, Spinner } from "../components/ui";
+import { refreshRepoViews } from "../lib/repoRefresh";
 
 export function LocalConflictsPage() {
   const { root } = useLocalRepo();
@@ -82,8 +83,7 @@ export function LocalConflictsPage() {
               file={selected}
               meta={list.find((c) => c.path === selected)}
               onResolved={() => {
-                qc.invalidateQueries({ queryKey: ["local-conflicts", root] });
-                qc.invalidateQueries({ queryKey: ["local-state", root] });
+                void refreshRepoViews(qc, root);
               }}
             />
           ) : (

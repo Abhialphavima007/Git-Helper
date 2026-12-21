@@ -36,12 +36,17 @@ export function AzureHistoryPage() {
 
   // Start on the default branch; reset paging when the branch or repo changes.
   useEffect(() => {
-    if (branchesQuery.data) setBranch((b) => b ?? branchesQuery.data.defaultBranch);
-  }, [branchesQuery.data]);
-  useEffect(() => {
     setBranch(null);
     setPages(1);
   }, [selectedRepoId]);
+  useEffect(() => {
+    if (branchesQuery.data) {
+      const data = branchesQuery.data;
+      setBranch((b) => b && data.branches.some((item) => item.name === b) ? b :
+        data.branches.find((item) => item.isDefault)?.name ?? data.branches[0]?.name ?? null);
+    }
+  }, [branchesQuery.data]);
+  useEffect(() => { setPages(1); }, [branch]);
 
   const commitsQuery = useQuery({
     queryKey: ["azure-history", selectedRepoId, branch, pages],
@@ -53,7 +58,6 @@ export function AzureHistoryPage() {
       return chunks.flat();
     },
     enabled: !!selectedRepoId && !!branch,
-    placeholderData: (prev) => prev,
   });
 
   const commits = useMemo(() => {

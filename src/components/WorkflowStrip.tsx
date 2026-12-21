@@ -33,7 +33,8 @@ export function WorkflowStrip({ state }: { state: RepoState }) {
       title: "Push",
       to: "/local",
       count: toPush,
-      hint: toPush > 0 ? `${toPush} commit${toPush === 1 ? "" : "s"} to push` : state.upstream ? "in sync" : "publish this branch",
+      hint: state.upstreamGone ? "check missing upstream" : state.behind > 0 ? `pull ${state.behind} remote commit${state.behind === 1 ? "" : "s"} first` :
+        toPush > 0 ? `${toPush} commit${toPush === 1 ? "" : "s"} to push` : state.upstream ? "in sync" : "publish this branch",
     },
   ] as const;
 

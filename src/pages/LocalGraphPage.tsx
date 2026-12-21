@@ -8,6 +8,7 @@ import { timeAgo } from "../lib/git";
 import { Card, DiffStat, ErrorNote, Mono, SearchInput, Spinner } from "../components/ui";
 import { DiffLines, OpenInWindowButton } from "../components/DiffView";
 import { FolderRow, groupByFolder, matchesFilter } from "../components/FileGroups";
+import { refreshRepoViews } from "../lib/repoRefresh";
 
 const ROW = 48;
 const COLW = 20;
@@ -110,6 +111,7 @@ export function LocalGraphPage() {
   const [limit, setLimit] = useState(80);
   const [selected, setSelected] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
+  useEffect(() => { setScope(""); setSelected(null); }, [root]);
 
   const branchesQuery = useQuery({
     queryKey: ["local-branches", root],
@@ -117,6 +119,9 @@ export function LocalGraphPage() {
     enabled: !!root,
   });
   const branches = branchesQuery.data ?? [];
+  useEffect(() => {
+    if (branchesQuery.data && scope && scope !== ALL && !branchesQuery.data.some((b) => b.ref === scope)) setScope("");
+  }, [branchesQuery.data, scope]);
 
   const isAll = scope === ALL;
   const ref = scope && scope !== ALL ? scope : undefined; // undefined = HEAD (current branch)
@@ -184,7 +189,7 @@ export function LocalGraphPage() {
             <option value={ALL}>All branches</option>
             {branches.map((b) => (
               <option key={b.ref} value={b.ref}>
-                {b.name}
+                {b.isRemote ? b.ref.replace("refs/remotes/", "") : b.name}
                 {b.isRemote ? " (remote)" : ""}
               </option>
             ))}
@@ -385,7 +390,7 @@ function CommitDetail({ id, onClose }: { id: string; onClose: () => void }) {
     mutationFn: (hash: string) => api.local.revertCommit(hash),
     onSuccess: (res) => {
       qc.setQueryData(["local-state", root], res.state);
-      qc.invalidateQueries({ queryKey: ["local-graph"] });
+      void refreshRepoViews(qc, root);
       setRevertError(null);
       if (res.conflicts) {
         navigate("/local/conflicts");

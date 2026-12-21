@@ -9,6 +9,8 @@ import { NetworkToolbar } from "../components/NetworkToolbar";
 import { WorkflowStrip } from "../components/WorkflowStrip";
 import { AutoCommitCard } from "../components/AutoCommitCard";
 import type { Light } from "../lib/git";
+import { refreshRepoViews } from "../lib/repoRefresh";
+import { NetworkErrorDialog } from "../components/NetworkErrorDialog";
 
 function errText(err: unknown): string {
   if (err instanceof ApiError) return err.detail ? `${err.message} — ${err.detail}` : err.message;
@@ -16,8 +18,10 @@ function errText(err: unknown): string {
 }
 
 export function LocalStatusPage() {
-  const { name, root } = useLocalRepo();
+  const { name, root, sync, syncing } = useLocalRepo();
   const qc = useQueryClient();
+  const navigate = useNavigate();
+  const [refreshError, setRefreshError] = useState<{ error: unknown } | null>(null);
   const [note, setNote] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
 
   const query = useQuery({
@@ -35,9 +39,7 @@ export function LocalStatusPage() {
 
   function refreshAll(next?: RepoState) {
     if (next) qc.setQueryData(["local-state", root], next);
-    qc.invalidateQueries({ queryKey: ["local-state", root] });
-    qc.invalidateQueries({ queryKey: ["local-branches", root] });
-    qc.invalidateQueries({ queryKey: ["local-graph"] });
+    void refreshRepoViews(qc, root);
   }
 
   const checkoutM = useMutation({
@@ -74,7 +76,7 @@ export function LocalStatusPage() {
                 {s.detached && <option value="">(detached HEAD)</option>}
                 {branches.map((b) => (
                   <option key={b.ref} value={b.ref}>
-                    {b.name}
+                    {b.isRemote ? b.ref.replace("refs/remotes/", "") : b.name}
                     {b.isRemote ? "  (remote)" : ""}
                   </option>
                 ))}
@@ -102,10 +104,11 @@ export function LocalStatusPage() {
             Open in VS Code
           </button>
           <button
-            onClick={() => query.refetch()}
+            disabled={syncing}
+            onClick={() => { void sync().catch((error) => setRefreshError({ error })); }}
             className="rounded-lg border border-line px-3 py-1.5 text-sm font-medium text-ink hover:bg-paper"
           >
-            {query.isFetching ? "Refreshing…" : "Refresh"}
+            {syncing ? "Refreshing…" : "Refresh"}
           </button>
         </div>
       </header>
@@ -113,6 +116,11 @@ export function LocalStatusPage() {
       {query.isLoading && <Spinner label="Reading the working tree…" />}
       {query.isError && <ErrorNote error={query.error} />}
       {note && <p className={`text-sm ${note.kind === "ok" ? "text-ok" : "text-danger"}`}>{note.text}</p>}
+      {refreshError && <NetworkErrorDialog operation="fetch" error={refreshError.error}
+        onClose={() => setRefreshError(null)} onAction={(action) => {
+          setRefreshError(null);
+          navigate(action === "connect" ? "/connect" : "/local/conflicts");
+        }} />}
 
       {s && (
         <>
@@ -279,6 +287,9 @@ function AttentionItems({ state: s }: { state: RepoState }) {
       title: `${s.ahead} to push`,
       body: `You have ${s.ahead} commit${s.ahead === 1 ? "" : "s"} not on the upstream yet. Use Push above to share them.`,
     });
+  }
+  if (s.upstreamGone) {
+    items.push({ light: "warn", title: "Upstream branch missing", body: `${s.upstream} is no longer in the fetched remote branch list. Check branch tracking before pulling or publishing it again.`, to: "/local/branches", cta: "Review branches" });
   }
   const dirty = s.staged.length + s.unstaged.length + s.untracked.length;
   if (dirty > 0) {

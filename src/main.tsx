@@ -12,7 +12,9 @@ const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       retry: 1,
-      refetchOnWindowFocus: false,
+      refetchOnWindowFocus: true,
+      refetchInterval: (query) =>
+        ["branches", "commits", "azure-history", "prs", "pr"].includes(String(query.queryKey[0])) ? 60_000 : false,
       staleTime: 15_000,
     },
   },

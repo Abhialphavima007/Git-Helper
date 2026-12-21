@@ -5,6 +5,7 @@ import { api, type RepoState } from "../api/client";
 import { useLocalRepo } from "../context/LocalRepoContext";
 import { timeAgo } from "../lib/git";
 import { Card, ErrorNote, Mono, Spinner } from "../components/ui";
+import { refreshRepoViews } from "../lib/repoRefresh";
 
 // One page that collects every way to take something back — from harmless
 // (unstage) to nuclear (hard reset) — each explained in plain language so
@@ -56,10 +57,7 @@ export function LocalUndoPage() {
 
   function refreshAll(next?: RepoState) {
     if (next) qc.setQueryData(["local-state", root], next);
-    else qc.invalidateQueries({ queryKey: ["local-state", root] });
-    qc.invalidateQueries({ queryKey: ["local-graph"] });
-    qc.invalidateQueries({ queryKey: ["local-branches"] });
-    qc.invalidateQueries({ queryKey: ["local-reflog", root] });
+    void refreshRepoViews(qc, root);
   }
 
   const undoCommitM = useMutation({

@@ -32,10 +32,11 @@ a Mac installer can only be built on macOS, which Actions provides.
 **To publish a release:**
 
 ```bash
-# 1. (when shipping a new version) bump "version" in desktop/package.json, commit
+# 1. Bump the desktop version and lockfile, update CHANGELOG.md, and commit the changes.
 # 2. tag it (tag = v + that version) and push the tag:
-git tag v0.1.0
-git push origin v0.1.0
+git tag v0.4.2
+git push origin main
+git push origin v0.4.2
 ```
 
 ~10 minutes later both installers appear at:
@@ -43,8 +44,8 @@ git push origin v0.1.0
 > **https://github.com/Abhialphavima007/Git-Helper/releases/latest**
 
 **What users do:** open that link and download —
-- Windows: `Git Helper Setup <version>.exe` → run it
-- macOS (Intel & Apple Silicon, one file): `Git Helper-<version>-universal.dmg` → open → drag to Applications
+- Windows: `Git-Helper-Setup-<version>.exe` → run it
+- macOS (Intel & Apple Silicon, one file): `Git-Helper-<version>-universal.dmg` → open → drag to Applications
 
 > The repo must be **public** for others to download (private repos require a
 > GitHub account with access).
@@ -89,7 +90,7 @@ npm install
 npm run dist
 ```
 
-Install with **`release\Git Helper Setup <version>.exe`** (don't run the loose
+Install with **`release\Git-Helper-Setup-<version>.exe`** (don't run the loose
 `win-unpacked\Git Helper.exe`). If your PC reports `ARM64`, change
 `build.win.target[0].arch` to `["arm64"]` in `package.json` and rebuild.
 

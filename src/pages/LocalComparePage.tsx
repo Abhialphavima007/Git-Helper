@@ -7,6 +7,7 @@ import { useLocalRepo } from "../context/LocalRepoContext";
 import { changeLabel, timeAgo } from "../lib/git";
 import { Card, ChangePill, DiffStat, ErrorNote, Mono, Spinner } from "../components/ui";
 import { DiffLines, OpenInWindowButton } from "../components/DiffView";
+import { refreshRepoViews } from "../lib/repoRefresh";
 
 // GitHub-style "compare branches": pick a base and a branch to compare, see the
 // commits and file changes it introduces, then merge it into the base.
@@ -60,10 +61,7 @@ export function LocalComparePage() {
       return api.local.merge(compare);
     },
     onSuccess: (res) => {
-      qc.invalidateQueries({ queryKey: ["local-branches", root] });
-      qc.invalidateQueries({ queryKey: ["local-state", root] });
-      qc.invalidateQueries({ queryKey: ["local-graph"] });
-      qc.invalidateQueries({ queryKey: ["local-compare", root] });
+      void refreshRepoViews(qc, root);
       if (res.conflicts) {
         setNote({ kind: "err", text: `Merge hit conflicts — opening the resolver.` });
         navigate("/local/conflicts");
@@ -71,7 +69,11 @@ export function LocalComparePage() {
         setNote({ kind: "ok", text: `Merged ${compare} into ${base}.` });
       }
     },
-    onError: (e) => setNote({ kind: "err", text: errText(e) }),
+    onError: (e) => {
+      // Switching to the base may have succeeded before the merge failed.
+      void refreshRepoViews(qc, root);
+      setNote({ kind: "err", text: errText(e) });
+    },
   });
 
   const data = compareQuery.data;
@@ -243,7 +245,7 @@ function BranchSelect({
       >
         {options.map((o) => (
           <option key={o} value={o}>
-            {o}
+            {o.startsWith("refs/remotes/") ? `${o.slice("refs/remotes/".length)} (remote)` : o}
           </option>
         ))}
       </select>

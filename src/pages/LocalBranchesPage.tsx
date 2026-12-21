@@ -6,6 +6,7 @@ import { ApiError } from "../api/client";
 import { useLocalRepo } from "../context/LocalRepoContext";
 import { timeAgo } from "../lib/git";
 import { Card, ErrorNote, Mono, SearchInput, Spinner } from "../components/ui";
+import { refreshRepoViews } from "../lib/repoRefresh";
 
 export function LocalBranchesPage() {
   const { root } = useLocalRepo();
@@ -23,9 +24,7 @@ export function LocalBranchesPage() {
   });
 
   function invalidateAll() {
-    qc.invalidateQueries({ queryKey: ["local-branches", root] });
-    qc.invalidateQueries({ queryKey: ["local-state", root] });
-    qc.invalidateQueries({ queryKey: ["local-graph"] });
+    void refreshRepoViews(qc, root);
   }
 
   function errText(err: unknown): string {
@@ -134,14 +133,14 @@ export function LocalBranchesPage() {
       <div className="space-y-2">
         {shown.map((b) => (
           <BranchRow
-            key={b.name}
+            key={b.ref}
             branch={b}
             isCurrent={!!b.current}
             busy={busy}
-            expanded={expanded === b.name}
-            onToggle={() => setExpanded(expanded === b.name ? null : b.name)}
-            onSwitch={() => checkoutM.mutate(b.name)}
-            onMerge={() => mergeM.mutate(b.name)}
+            expanded={expanded === b.ref}
+            onToggle={() => setExpanded(expanded === b.ref ? null : b.ref)}
+            onSwitch={() => checkoutM.mutate(b.ref)}
+            onMerge={() => mergeM.mutate(b.ref)}
             onDelete={() => deleteM.mutate(b.name)}
           />
         ))}
@@ -184,7 +183,7 @@ function BranchRow({
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <button onClick={onToggle} className="truncate font-mono text-sm font-medium text-ink hover:text-accent">
-              {expanded ? "▾" : "▸"} {branch.name}
+              {expanded ? "▾" : "▸"} {branch.isRemote ? branch.ref.replace("refs/remotes/", "") : branch.name}
             </button>
             {isCurrent && (
               <span className="rounded bg-accent/10 px-1.5 py-0.5 text-[10px] font-medium uppercase text-accent">
@@ -198,11 +197,13 @@ function BranchRow({
             )}
           </div>
           <p className="mt-1 truncate text-xs text-muted">
-            {branch.upstream ? (
+            {branch.upstreamGone ? (
+              <span className="text-warn">Upstream {branch.upstream} was removed · </span>
+            ) : branch.upstream ? (
               <>
                 ↑{branch.ahead} ↓{branch.behind} vs <Mono>{branch.upstream}</Mono> ·{" "}
               </>
-            ) : (
+            ) : branch.isRemote ? null : (
               "no upstream · "
             )}
             {branch.lastCommit ? (

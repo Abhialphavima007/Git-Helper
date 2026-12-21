@@ -171,6 +171,14 @@ export function localStateVerdict(s: RepoState): Verdict {
   const ahead = s.ahead;
   const behind = s.behind;
 
+  if (s.upstreamGone) {
+    return {
+      light: "warn",
+      headline: "The upstream branch is missing",
+      detail: `${s.upstream ?? "The tracked branch"} is no longer available in the fetched remote refs. Check branch tracking before pulling or publishing this branch again.`,
+    };
+  }
+
   if (dirty > 0) {
     const parts: string[] = [];
     if (s.staged.length) parts.push(`${s.staged.length} staged`);

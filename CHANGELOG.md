@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.4.2 — 2026-12-21
+
+### Fixed
+
+- Fetch and prune remote refs on repository open, window focus, and every minute while the app is active. Refresh branch lists, history, comparisons, and Azure views after network operations; show the last successful refresh and failures.
+- Status Refresh now contacts the remote and refreshes all derived views. Background fetches are scoped to the selected repository and overlapping fetches are combined.
+- Show local and remote branch tips separately, flag deleted upstream branches, and create or switch to a local tracking branch when checking out a remote branch instead of detaching HEAD.
+- Match the Azure repository to the local origin when available, clear Azure caches when the connection changes, and update history after pull request completion.
+- Pull explicitly merges remote changes, matching the app's confirmation and conflict resolver flow.
+- Keep desktop package and lockfile release versions consistent.
+- Use installer filenames that match the release notes' download links.
+
+### Improved
+
+- Failed Fetch, Pull, and Push operations open a readable dialog with a simple explanation, numbered next steps, and expandable, wrapped technical details.
+- Rejected pushes explain missing remote commits separately from actual file conflicts. The dialog offers a confirmed Pull or the conflict resolver when appropriate, and guidance for branch policies, permissions, authentication, and connection problems.
+
 ## v0.4.1 — 2026-10-13
 
 Everything from v0.4.0 (which shipped without its installers — the pipeline published from two runners at once), plus the pipeline fix.

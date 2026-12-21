@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 import { AzdoError } from "./azdo";
 import { GitError } from "./git";
+import { gitGuidance } from "../shared/gitGuidance";
 // Session shape + req.session typing live in cookieSession.ts.
 import "./cookieSession";
 
@@ -53,10 +54,12 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
     return;
   }
   if (err instanceof GitError) {
+    const guidance = gitGuidance(err.stderr || err.message);
     res.status(422).json({
       error: "git_error",
-      message: err.message,
-      detail: err.stderr ? safeDetail(err.stderr) : undefined,
+      message: guidance?.explanation ?? (err.stderr ? "Git could not complete this operation. Open the technical details for the server's response." : err.message),
+      detail: (err.stderr || err.message).slice(0, 8000),
+      guidance,
     });
     return;
   }

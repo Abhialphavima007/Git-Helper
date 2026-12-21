@@ -5,6 +5,7 @@ import { api, ApiError } from "../api/client";
 import { useConnection } from "../context/ConnectionContext";
 import { useLocalRepo } from "../context/LocalRepoContext";
 import { Spinner } from "./ui";
+import { refreshRepoViews } from "../lib/repoRefresh";
 
 interface ChatMsg {
   role: "user" | "assistant";
@@ -76,10 +77,7 @@ export function AssistantPanel() {
       setMessages([...next, { role: "assistant", content: result.reply, actions: result.actions }]);
       // The assistant may have changed repo state — refresh everything.
       if (result.actions.length > 0) {
-        qc.invalidateQueries({ queryKey: ["local-state", root] });
-        qc.invalidateQueries({ queryKey: ["local-branches", root] });
-        qc.invalidateQueries({ queryKey: ["local-graph"] });
-        qc.invalidateQueries({ queryKey: ["prs"] });
+        void refreshRepoViews(qc, root);
       }
     } catch (e) {
       const msg = e instanceof ApiError ? e.message : "Something went wrong talking to the assistant.";

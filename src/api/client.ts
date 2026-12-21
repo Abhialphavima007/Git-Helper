@@ -1,13 +1,18 @@
 // Typed client for the local proxy. All calls are same-origin via the Vite proxy.
+import type { GitGuidance } from "../../shared/gitGuidance";
 
 export class ApiError extends Error {
   status: number;
   detail?: string;
-  constructor(message: string, status: number, detail?: string) {
+  guidance?: GitGuidance;
+  code?: string;
+  constructor(message: string, status: number, detail?: string, guidance?: GitGuidance, code?: string) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.detail = detail;
+    this.guidance = guidance;
+    this.code = code;
   }
 }
 
@@ -22,7 +27,7 @@ async function http<T>(path: string, init?: RequestInit): Promise<T> {
   if (!res.ok) {
     const message =
       (data && (data.message as string)) || `Request failed (${res.status})`;
-    throw new ApiError(message, res.status, data?.detail);
+    throw new ApiError(message, res.status, data?.detail, data?.guidance, data?.error);
   }
   return data as T;
 }
@@ -155,6 +160,7 @@ export interface RepoState {
   branch: string | null;
   detached: boolean;
   upstream: string | null;
+  upstreamGone?: boolean;
   ahead: number;
   behind: number;
   staged: RepoFile[];
@@ -225,6 +231,7 @@ export interface LocalBranch {
   current: boolean;
   isRemote: boolean;
   upstream: string | null;
+  upstreamGone?: boolean;
   ahead: number;
   behind: number;
   lastCommit: { id: string; message: string; date: string | null } | null;
@@ -685,9 +692,11 @@ export const api = {
         `/api/local/compare-diff?base=${encodeURIComponent(base)}&compare=${encodeURIComponent(compare)}&file=${encodeURIComponent(file)}`
       ),
 
-    fetch: () => http<RepoState>("/api/local/fetch", { method: "POST" }),
-    pull: () => http<BranchActionResult>("/api/local/pull", { method: "POST" }),
-    push: () => http<RepoState>("/api/local/push", { method: "POST" }),
+    fetch: (root?: string, signal?: AbortSignal) => http<RepoState>("/api/local/fetch", {
+      method: "POST", body: JSON.stringify({ root }), signal,
+    }),
+    pull: (root?: string) => http<BranchActionResult>("/api/local/pull", { method: "POST", body: JSON.stringify({ root }) }),
+    push: (root?: string) => http<RepoState>("/api/local/push", { method: "POST", body: JSON.stringify({ root }) }),
 
     openInEditor: (root?: string) =>
       http<{ ok: boolean }>("/api/local/open-in-editor", {

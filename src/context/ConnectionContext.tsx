@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, type MeInfo, type RepoInfo } from "../api/client";
+import { useQueryClient } from "@tanstack/react-query";
 
 interface ConnectionContextValue {
   ready: boolean; // finished the initial /connection probe
@@ -19,6 +20,13 @@ interface ConnectionContextValue {
 const Ctx = createContext<ConnectionContextValue | null>(null);
 
 export function ConnectionProvider({ children }: { children: ReactNode }) {
+  const qc = useQueryClient();
+  function clearAzureCache() {
+    qc.removeQueries({ predicate: ({ queryKey }) => {
+      const key = String(queryKey[0]);
+      return key.startsWith("azure-") || ["branches", "commits", "prs", "pr", "threads"].includes(key);
+    } });
+  }
   const [ready, setReady] = useState(false);
   const [connected, setConnected] = useState(false);
   const [org, setOrg] = useState<string | null>(null);
@@ -56,6 +64,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   function applyConnect(o: string, p: string, who: MeInfo | null, list: RepoInfo[]) {
+    clearAzureCache();
     setConnected(true);
     setOrg(o);
     setProject(p);
@@ -74,6 +83,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
 
   async function disconnect() {
     await api.disconnect();
+    clearAzureCache();
     setConnected(false);
     setOrg(null);
     setProject(null);

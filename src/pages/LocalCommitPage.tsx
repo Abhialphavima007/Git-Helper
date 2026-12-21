@@ -7,6 +7,7 @@ import { changeLabel } from "../lib/git";
 import { Card, ChangePill, DiffStat, ErrorNote, Mono, SearchInput, Spinner } from "../components/ui";
 import { DiffView } from "../components/DiffView";
 import { FolderRow, groupByFolder, matchesFilter } from "../components/FileGroups";
+import { refreshRepoViews } from "../lib/repoRefresh";
 
 export function LocalCommitPage() {
   const { root } = useLocalRepo();
@@ -25,6 +26,7 @@ export function LocalCommitPage() {
 
   function applyState(next: RepoState) {
     qc.setQueryData(["local-state", root], next);
+    void refreshRepoViews(qc, root);
   }
 
   const mutation = useMutation({
@@ -46,9 +48,6 @@ export function LocalCommitPage() {
       setMessage("");
       setAmendMode(false);
       setActionError(null);
-      // The graph and branch views are now stale.
-      qc.invalidateQueries({ queryKey: ["local-graph"] });
-      qc.invalidateQueries({ queryKey: ["local-branches"] });
     },
     onError: (err) => setActionError(err),
   });
@@ -59,8 +58,6 @@ export function LocalCommitPage() {
       applyState(next);
       setActionError(null);
       setJustCommitted(null);
-      qc.invalidateQueries({ queryKey: ["local-graph"] });
-      qc.invalidateQueries({ queryKey: ["local-branches"] });
     },
     onError: (err) => setActionError(err),
   });

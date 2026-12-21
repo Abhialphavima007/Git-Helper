@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { api, type RepoState } from "../api/client";
 import { useLocalRepo } from "../context/LocalRepoContext";
-import { ApiError } from "../api/client";
 import { ConfirmDialog, ConfirmRow } from "./ConfirmDialog";
+import { NetworkErrorDialog } from "./NetworkErrorDialog";
+import { refreshRepoViews } from "../lib/repoRefresh";
 
 type NetAction = "fetch" | "pull" | "push";
 
@@ -13,37 +14,43 @@ type NetAction = "fetch" | "pull" | "push";
 // first that spells out what will happen and what it affects — nothing runs
 // until Yes. Pull that hits conflicts routes to the resolver.
 export function NetworkToolbar({ state }: { state: RepoState }) {
-  const { root } = useLocalRepo();
+  const { root, sync, syncing } = useLocalRepo();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [note, setNote] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [pending, setPending] = useState<NetAction | null>(null);
+  const [failure, setFailure] = useState<{ operation: NetAction; error: unknown } | null>(null);
 
-  function refreshDerived(next?: RepoState) {
-    if (next) qc.setQueryData(["local-state", root], next);
-    qc.invalidateQueries({ queryKey: ["local-state", root] });
-    qc.invalidateQueries({ queryKey: ["local-graph"] });
-    qc.invalidateQueries({ queryKey: ["local-branches"] });
+  useEffect(() => { setNote(null); setPending(null); setFailure(null); }, [root]);
+
+  function refreshDerived(next: RepoState, requestRoot: string) {
+    qc.setQueryData(["local-state", requestRoot], next);
+    void refreshRepoViews(qc, requestRoot);
   }
 
-  function errText(err: unknown): string {
-    if (err instanceof ApiError) return err.detail ? `${err.message} — ${err.detail}` : err.message;
-    return err instanceof Error ? err.message : "Something went wrong.";
+  function showError(operation: NetAction, error: unknown, requestRoot: string) {
+    if (requestRoot !== root) return;
+    setNote(null);
+    setFailure({ operation, error });
+    void refreshRepoViews(qc, root);
   }
 
   const fetchM = useMutation({
-    mutationFn: () => api.local.fetch(),
-    onSuccess: (next) => {
-      refreshDerived(next);
+    mutationKey: ["local-network", "fetch"],
+    mutationFn: (_requestRoot: string) => sync(),
+    onSuccess: (_data, requestRoot) => {
+      if (requestRoot !== root) return;
       setNote({ kind: "ok", text: "Fetched latest refs from the remote." });
     },
-    onError: (e) => setNote({ kind: "err", text: errText(e) }),
+    onError: (e, requestRoot) => showError("fetch", e, requestRoot),
   });
 
   const pullM = useMutation({
-    mutationFn: () => api.local.pull(),
-    onSuccess: (res) => {
-      refreshDerived(res.state);
+    mutationKey: ["local-network", "pull"],
+    mutationFn: (requestRoot: string) => api.local.pull(requestRoot),
+    onSuccess: (res, requestRoot) => {
+      refreshDerived(res.state, requestRoot);
+      if (requestRoot !== root) return;
       if (res.conflicts) {
         setNote({ kind: "err", text: "Pull produced conflicts — opening the resolver." });
         navigate("/local/conflicts");
@@ -51,19 +58,21 @@ export function NetworkToolbar({ state }: { state: RepoState }) {
         setNote({ kind: "ok", text: "Pulled and merged the latest changes." });
       }
     },
-    onError: (e) => setNote({ kind: "err", text: errText(e) }),
+    onError: (e, requestRoot) => showError("pull", e, requestRoot),
   });
 
   const pushM = useMutation({
-    mutationFn: () => api.local.push(),
-    onSuccess: (next) => {
-      refreshDerived(next);
+    mutationKey: ["local-network", "push"],
+    mutationFn: (requestRoot: string) => api.local.push(requestRoot),
+    onSuccess: (next, requestRoot) => {
+      refreshDerived(next, requestRoot);
+      if (requestRoot !== root) return;
       setNote({ kind: "ok", text: "Pushed your commits to the remote." });
     },
-    onError: (e) => setNote({ kind: "err", text: errText(e) }),
+    onError: (e, requestRoot) => showError("push", e, requestRoot),
   });
 
-  const busy = fetchM.isPending || pullM.isPending || pushM.isPending;
+  const busy = syncing || fetchM.isPending || pullM.isPending || pushM.isPending;
   const btn = "rounded-lg border border-line px-3 py-1.5 text-sm font-medium text-ink hover:bg-paper disabled:opacity-50";
 
   // Safe-push check: when the push dialog opens, quietly look at who owns
@@ -83,9 +92,10 @@ export function NetworkToolbar({ state }: { state: RepoState }) {
   function confirmed() {
     const a = pending;
     setPending(null);
-    if (a === "fetch") fetchM.mutate();
-    if (a === "pull") pullM.mutate();
-    if (a === "push") pushM.mutate();
+    if (!root || busy) return;
+    if (a === "fetch") fetchM.mutate(root);
+    if (a === "pull") pullM.mutate(root);
+    if (a === "push") pushM.mutate(root);
   }
 
   return (
@@ -105,7 +115,9 @@ export function NetworkToolbar({ state }: { state: RepoState }) {
           {pushM.isPending ? "Pushing…" : `Push${state.ahead ? ` (${state.ahead})` : ""}`}
         </button>
         <span className="text-xs text-muted">
-          {state.upstream ? (
+          {state.upstreamGone ? (
+            <span className="text-warn">Upstream {state.upstream} is missing on the remote. Check branch tracking.</span>
+          ) : state.upstream ? (
             <>
               ↑{state.ahead} ↓{state.behind} vs <span className="font-mono">{state.upstream}</span>
             </>
@@ -118,8 +130,16 @@ export function NetworkToolbar({ state }: { state: RepoState }) {
         <p className={`text-xs ${note.kind === "ok" ? "text-ok" : "text-danger"}`}>{note.text}</p>
       )}
 
+      {failure && <NetworkErrorDialog error={failure.error} operation={failure.operation}
+        onClose={() => setFailure(null)} onAction={(action) => {
+          setFailure(null);
+          if (action === "pull") setPending("pull");
+          if (action === "conflicts") navigate("/local/conflicts");
+          if (action === "connect") navigate("/connect");
+        }} />}
+
       {pending === "fetch" && (
-        <ConfirmDialog title="Fetch from Azure DevOps" confirmLabel="Yes, fetch" onConfirm={confirmed} onCancel={() => setPending(null)}>
+        <ConfirmDialog title="Fetch from Azure DevOps" confirmLabel="Yes, fetch" busy={busy} onConfirm={confirmed} onCancel={() => setPending(null)}>
           <ConfirmRow label="What will happen:">
             Git Helper contacts the remote and downloads the latest list of branches and commits, so the
             ahead/behind numbers are up to date.
@@ -131,7 +151,7 @@ export function NetworkToolbar({ state }: { state: RepoState }) {
       )}
 
       {pending === "pull" && (
-        <ConfirmDialog title={`Pull into ${branchLabel}`} confirmLabel="Yes, pull" onConfirm={confirmed} onCancel={() => setPending(null)}>
+        <ConfirmDialog title={`Pull into ${branchLabel}`} confirmLabel="Yes, pull" busy={busy} onConfirm={confirmed} onCancel={() => setPending(null)}>
           <ConfirmRow label="What will happen:">
             {state.behind > 0 ? (
               <>
@@ -155,7 +175,7 @@ export function NetworkToolbar({ state }: { state: RepoState }) {
       )}
 
       {pending === "push" && (
-        <ConfirmDialog title={`Push ${branchLabel} to Azure DevOps`} confirmLabel="Yes, push" onConfirm={confirmed} onCancel={() => setPending(null)}>
+        <ConfirmDialog title={`Push ${branchLabel} to Azure DevOps`} confirmLabel="Yes, push" busy={busy} onConfirm={confirmed} onCancel={() => setPending(null)}>
           <ConfirmRow label="What will happen:">
             {state.upstream ? (
               state.ahead > 0 ? (

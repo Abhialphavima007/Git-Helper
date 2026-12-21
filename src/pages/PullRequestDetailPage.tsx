@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { refreshRepoViews } from "../lib/repoRefresh";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import { api, type PullRequestInfo } from "../api/client";
@@ -158,6 +159,8 @@ function CompletePr({ repoId, pr }: { repoId: string; pr: PullRequestInfo }) {
       qc.invalidateQueries({ queryKey: ["pr", repoId, pr.id] });
       qc.invalidateQueries({ queryKey: ["prs"] });
       qc.invalidateQueries({ queryKey: ["branches", repoId] });
+      void refreshRepoViews(qc);
+      qc.invalidateQueries({ queryKey: ["local-sync"] });
     },
   });
 

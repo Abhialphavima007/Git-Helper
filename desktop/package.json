@@ -1,6 +1,6 @@
 {
   "name": "git-helper-desktop",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "private": true,
   "description": "Desktop shell (Electron) for Git Helper — full local-git experience.",
   "main": "main.cjs",
@@ -36,6 +36,7 @@
       }
     ],
     "win": {
+      "artifactName": "Git-Helper-Setup-${version}.${ext}",
       "target": [
         {
           "target": "nsis",
@@ -50,6 +51,7 @@
       "allowToChangeInstallationDirectory": true
     },
     "mac": {
+      "artifactName": "Git-Helper-${version}-${arch}.${ext}",
       "target": [
         {
           "target": "dmg",

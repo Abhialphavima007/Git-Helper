@@ -6,6 +6,7 @@ import { useLocalRepo } from "../context/LocalRepoContext";
 import { timeAgo } from "../lib/git";
 import { Card, ErrorNote, Mono, Spinner } from "../components/ui";
 import { ConfirmDialog, ConfirmRow } from "../components/ConfirmDialog";
+import { refreshRepoViews } from "../lib/repoRefresh";
 
 // The repo doctor. Fetches first (so ahead/behind is honest), detects known
 // awkward situations, explains each in plain language with the exact git
@@ -45,11 +46,7 @@ export function RecoveryPage() {
 
   function refreshAll(next?: RepoState) {
     if (next) qc.setQueryData(["local-state", root], next);
-    else qc.invalidateQueries({ queryKey: ["local-state", root] });
-    qc.invalidateQueries({ queryKey: ["local-graph"] });
-    qc.invalidateQueries({ queryKey: ["local-branches"] });
-    qc.invalidateQueries({ queryKey: ["local-scenarios", root] });
-    qc.invalidateQueries({ queryKey: ["local-actions", root] });
+    void refreshRepoViews(qc, root);
   }
 
   function ok(text: string) {

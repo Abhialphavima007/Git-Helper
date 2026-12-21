@@ -52,6 +52,7 @@ export interface RepoState {
   branch: string | null; // null when detached
   detached: boolean;
   upstream: string | null;
+  upstreamGone?: boolean;
   ahead: number;
   behind: number;
   staged: RepoFile[];
@@ -92,6 +93,7 @@ function parseStatus(raw: string): Omit<RepoState, "merging" | "headCommit" | "s
   let branch: string | null = null;
   let detached = false;
   let upstream: string | null = null;
+  let upstreamGone = false;
   let ahead = 0;
   let behind = 0;
 
@@ -114,6 +116,7 @@ function parseStatus(raw: string): Omit<RepoState, "merging" | "headCommit" | "s
         branch = local;
         if (rest) {
           upstream = rest.split(" ")[0];
+          upstreamGone = rest.includes("[gone]");
           const a = /ahead (\d+)/.exec(rest);
           const b = /behind (\d+)/.exec(rest);
           if (a) ahead = Number(a[1]);
@@ -165,7 +168,7 @@ function parseStatus(raw: string): Omit<RepoState, "merging" | "headCommit" | "s
   const clean =
     staged.length === 0 && unstaged.length === 0 && untracked.length === 0 && conflicted.length === 0;
 
-  return { branch, detached, upstream, ahead, behind, staged, unstaged, untracked, conflicted, clean };
+  return { branch, detached, upstream, upstreamGone, ahead, behind, staged, unstaged, untracked, conflicted, clean };
 }
 
 // Parse `git diff --numstat` into a path -> {added, removed} map.
@@ -241,18 +244,18 @@ export async function getState(root: string): Promise<RepoState> {
 
 export interface BranchSummary {
   name: string; // display name, e.g. "feature/login"
-  ref: string; // git ref to use, e.g. "feature/login" (local) or "origin/feature/login" (remote-only)
+  ref: string; // local name or full refs/remotes/... ref
   current: boolean;
-  isRemote: boolean; // a remote-only branch (fetched, but not yet a local branch)
+  isRemote: boolean;
   upstream: string | null;
+  upstreamGone?: boolean;
   ahead: number;
   behind: number;
   lastCommit: { id: string; message: string; date: string | null } | null;
 }
 
-// All branches: local branches plus remote-tracking branches that don't have a
-// local copy yet. After a clone only the default branch is local, so the rest
-// show up here as `isRemote` — checking one out creates a local tracking branch.
+// Keep local and remote tips visible independently: a fetch does not move a
+// local branch. Checking out a remote creates (or switches to) its local copy.
 export async function getBranches(root: string): Promise<BranchSummary[]> {
   const fmt = [
     "%(refname)", // full ref
@@ -268,12 +271,6 @@ export async function getBranches(root: string): Promise<BranchSummary[]> {
   const raw = await runGit(root, ["for-each-ref", `--format=${fmt}`, "refs/heads", "refs/remotes"]);
   const lines = raw.split("\n").filter(Boolean);
 
-  const localNames = new Set<string>();
-  for (const line of lines) {
-    const full = line.split(UNIT)[0];
-    if (full.startsWith("refs/heads/")) localNames.add(full.slice("refs/heads/".length));
-  }
-
   const locals: BranchSummary[] = [];
   const remotes: BranchSummary[] = [];
 
@@ -283,11 +280,10 @@ export async function getBranches(root: string): Promise<BranchSummary[]> {
 
     if (full.startsWith("refs/remotes/")) {
       if (full.endsWith("/HEAD")) continue; // skip the origin/HEAD symbolic pointer
-      const shortName = short.replace(/^[^/]+\//, ""); // strip "origin/"
-      if (localNames.has(shortName)) continue; // already have a local branch
+      const shortName = full.slice("refs/remotes/".length).replace(/^[^/]+\//, "");
       remotes.push({
         name: shortName,
-        ref: short,
+        ref: full,
         current: false,
         isRemote: true,
         upstream: null,
@@ -308,6 +304,7 @@ export async function getBranches(root: string): Promise<BranchSummary[]> {
         current: head === "*",
         isRemote: false,
         upstream: upstream || null,
+        upstreamGone: (track || "").includes("gone"),
         ahead: a ? Number(a[1]) : 0,
         behind: b ? Number(b[1]) : 0,
         lastCommit,
@@ -1000,7 +997,24 @@ export interface BranchActionResult {
 
 export async function checkoutBranch(root: string, name: string): Promise<RepoState> {
   assertRef(name, "branch name");
-  await runGit(root, ["checkout", name]);
+  // Local names take precedence, including names containing "origin/".
+  const localExists = await runGit(root, ["show-ref", "--verify", "--quiet", `refs/heads/${name}`])
+    .then(() => true, () => false);
+  if (localExists) {
+    await runGit(root, ["switch", name]);
+  } else {
+    const remoteRef = name.startsWith("refs/remotes/") ? name : `refs/remotes/${name}`;
+    const remoteExists = await runGit(root, ["show-ref", "--verify", "--quiet", remoteRef])
+      .then(() => true, () => false);
+    if (!remoteExists || remoteRef.endsWith("/HEAD")) {
+      throw new GitError("That branch is unavailable. Fetch and select a branch from the updated list.", null, "");
+    }
+    const localName = remoteRef.slice("refs/remotes/".length).replace(/^[^/]+\//, "");
+    assertRef(localName, "branch name");
+    const hasCopy = await runGit(root, ["show-ref", "--verify", "--quiet", `refs/heads/${localName}`])
+      .then(() => true, () => false);
+    await runGit(root, hasCopy ? ["switch", localName] : ["switch", "--track", "-c", localName, remoteRef]);
+  }
   return getState(root);
 }
 
@@ -1034,14 +1048,26 @@ export async function deleteBranch(root: string, name: string, force: boolean): 
 
 // ---- Network operations (auth prefix supplied by the caller) ----
 
+const activeFetches = new Map<string, Promise<RepoState>>();
+
 export async function fetchRemote(root: string, auth: GitAuth | null): Promise<RepoState> {
-  await runGit(root, ["fetch", "--all", "--prune"], { timeout: NETWORK_TIMEOUT, auth });
-  return getState(root);
+  const active = activeFetches.get(root);
+  if (active) return active;
+  const task = (async () => {
+    await runGit(root, ["fetch", "--all", "--prune"], { timeout: NETWORK_TIMEOUT, auth });
+    return getState(root);
+  })();
+  activeFetches.set(root, task);
+  try {
+    return await task;
+  } finally {
+    activeFetches.delete(root);
+  }
 }
 
 export async function pull(root: string, auth: GitAuth | null): Promise<BranchActionResult> {
   try {
-    await runGit(root, ["pull", "--no-edit"], { timeout: NETWORK_TIMEOUT, auth });
+    await runGit(root, ["pull", "--no-rebase", "--no-edit", "--prune"], { timeout: NETWORK_TIMEOUT, auth });
   } catch (e) {
     const state = await getState(root);
     if (state.conflicted.length > 0 || state.merging) return { ok: false, conflicts: true, state };

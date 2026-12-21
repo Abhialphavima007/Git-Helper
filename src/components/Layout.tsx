@@ -26,7 +26,7 @@ interface NavItem {
 export function Layout({ children }: { children: ReactNode }) {
   useThemeInit();
   const { org, project, me, repos, selectedRepoId, selectRepo, disconnect, connected } = useConnection();
-  const { open: localOpen, localEnabled, close: closeLocal, root, name: repoName } = useLocalRepo();
+  const { open: localOpen, localEnabled, close: closeLocal, root, name: repoName, syncing, lastFetched, syncError, sync } = useLocalRepo();
   const navigate = useNavigate();
   const location = useLocation();
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -392,7 +392,16 @@ export function Layout({ children }: { children: ReactNode }) {
 
         <TopProgressBar />
         <main className="px-4 py-6 sm:px-6 sm:py-8 lg:px-10">
-          <div className="mx-auto max-w-4xl">{children}</div>
+          <div className="mx-auto max-w-4xl">
+            {mode === "local" && localOpen && <div role="status" className="mb-4 rounded-lg border border-line bg-card px-3 py-2 text-xs text-muted">
+              {syncing ? "Checking remote branches and commits…" : syncError ? (
+                <span className="text-danger">Remote refresh failed: {syncError.message} Cached branch information may be out of date.</span>
+              ) : lastFetched ? `Remote refs checked at ${new Date(lastFetched).toLocaleTimeString()}.` : "Remote refs have not been checked yet."}
+              <span className="ml-1">Fetch updates remote information. Pull merges it into your local branch.</span>
+              {syncError && !syncing && <button className="ml-2 font-medium text-accent" onClick={() => { void sync().catch(() => {}); }}>Retry refresh</button>}
+            </div>}
+            {children}
+          </div>
         </main>
       </div>
 
